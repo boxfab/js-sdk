@@ -9,16 +9,12 @@ affiliated with or endorsed by E2B.
 
 - Repository: https://github.com/e2b-dev/E2B
 - Path: `packages/js-sdk`
-- Release: `e2b` 2.61.0 (tag `e2b@2.61.0`)
-- Commit: `ee355b765ac0e884fbeaa69e4b44f4c7c58ed6b1`
+- Release: `e2b` 2.64.0 (tag `e2b@2.64.0`)
+- Commit: `607e4a6d6fca19ad49c090b40a6db0853165af2a`
 
-2.61.0 is the SDK release that `@boxfab/cli` 0.1.0-alpha.1 bundles, so the CLI and this package
-run the same SDK code.
-
-One dependency is ahead of that release: `glob` `^14.0.3` instead of `^13.0.6`, for the `glob` and
-`minimatch` advisories GHSA-3g3m-2fjr-6pw4 and GHSA-g3hv-75wg-m249. Upstream made the same change,
-with no code change, in `e2b` 2.63.0 (`^14.0.2`) and 2.64.0 (`^14.0.3`); an update to one of those
-releases makes this note obsolete.
+The dependencies in `package.json` are those of the published `e2b` 2.64.0. `@boxfab/cli`
+0.1.0-alpha.1 bundles the SDK code of `e2b` 2.61.0 (this package's 0.1.0-alpha.1 to
+0.1.0-alpha.5).
 
 ## How the code is produced
 
@@ -30,7 +26,7 @@ fixed, asserted set of rewrites:
 
 | Change | Why |
 |---|---|
-| every `E2B_*` variable the SDK reads → `BOXFAB_*` (`API_KEY`, `DOMAIN`, `API_URL`, `SANDBOX_URL`, `DEBUG`, `HTTP_VERSION`, `API_CONNECTIONS`, `ENVD_RPC_CONNECTIONS`, `VOLUME_API_URL`), no fallback | a BoxFab install never picks up an E2B key or domain, nor sends a key to E2B's service |
+| every `E2B_*` variable the SDK reads → `BOXFAB_*` (`API_KEY`, `DOMAIN`, `API_URL`, `SANDBOX_URL`, `DEBUG`, `HTTP_VERSION`, `API_CONNECTIONS`, `ENVD_RPC_CONNECTIONS`, `ENVD_UPLOAD_CONNECTIONS`, `VOLUME_API_URL`), no fallback | a BoxFab install never picks up an E2B key or domain, nor sends a key to E2B's service |
 | default domain `e2b.app` → `us-west.boxfab.dev` (API and volume clients, doc comments) | BoxFab's domain; no implicit calls to E2B's service |
 | client class `E2B` → `BoxFab`, `E2BClientOpts` → `BoxFabClientOpts`; the old names stay exported as aliases | branding; existing code ports by changing the import |
 | User-Agent `boxfab-js-sdk/<ver>`, `publisher: boxfab` header | identifies the SDK to the BoxFab API |
@@ -83,7 +79,7 @@ The desktop sandbox template itself is in [boxfab/desktop](https://github.com/bo
 ## Code interpreter package (`code-interpreter/`, `@boxfab/code-interpreter`)
 
 Generated in the same sync run, from the same monorepo commit, by
-`scripts/sync_code_interpreter.py`: `packages/code-interpreter-js` (`@e2b/code-interpreter` 2.9.0 at
+`scripts/sync_code_interpreter.py`: `packages/code-interpreter-js` (`@e2b/code-interpreter` 2.9.1 at
 that commit) → `code-interpreter/src`, `code-interpreter/tests` (without the Cloudflare Workers
 suite), `code-interpreter/CHANGELOG-E2B.md`, and `code-interpreter/README.md` (our introduction and
 footer from `scripts/code-interpreter/`, upstream's README sections 3 and 4 in between).
@@ -103,7 +99,34 @@ Jupyter port `49999`, and the `E2B-Traffic-Access-Token` request header (wire pr
 Verified against BoxFab (2026-11-13): upstream's tests, renamed, 18/18 offline and 23/23 live
 against `code-interpreter-v1`.
 
-## Verification (2026-11-03)
+### Known upstream issues (not changed here)
+
+- **`OutputMessage.timestamp` type mismatch**: upstream `@e2b/code-interpreter` 2.9.1 forwards
+  `msg.timestamp` from the execution stream into `OutputMessage.timestamp` (typed as `number` /
+  Unix nanoseconds), whereas the `code-interpreter-v1` server serializes a Python `datetime` as an
+  ISO-8601 UTC string (e.g. `"2026-12-07T05:19:14.375983+00:00"`). At runtime,
+  `typeof output.timestamp` is `"string"`, not `"number"`. `@boxfab/code-interpreter` stays at
+  `0.1.0-alpha.2` until this is resolved or explicitly accepted.
+
+## Verification (2026-12-06, `e2b` 2.64.0)
+
+- Offline: core upstream unit and config tests, 502 pass (4 skipped by upstream), also with `E2B_*`
+  set to E2B's service to confirm they are ignored; `@boxfab/code-interpreter` (`2.9.1`), 26 pass;
+  `@boxfab/desktop`, 14 pass.
+- Package: `scripts/check_package.mjs` (core and code-interpreter) and `scripts/smoke_installed.sh`
+  pass.
+- Live against `us-west.boxfab.dev` (packed `boxfab@0.1.0-alpha.6`): `integration/live.test.mjs`
+  12/12 pass; targeted checks pass for `Template.list()`, `commands.run` (`shell`,
+  `retainOutput: false`), `files.write` (`Uint8Array`, 1 MiB `AsyncIterable` streaming, 6x
+  concurrent uploads), and `pause({ strict: true })` / resume (`envdUnresponsiveAtPause`
+  undefined on healthy pause). Not live-tested here: `Template.delete()`, resizable template builds
+  (`maxCpuCount` / `cpuCount`), `onResume: 'reboot'`, `Volume.writeFile`, and unmodified `e2b`
+  2.64.0 (covered by the `Live tests` workflow after merge).
+- Live check against `code-interpreter-v1` (packed `@boxfab/code-interpreter` regenerated from
+  `2.9.1`): stdout/stderr streaming and a 200 KB single-line output (`readLines`) pass; confirmed
+  `OutputMessage.timestamp` is an ISO-8601 string at runtime (documented above).
+
+## Verification (2026-11-03, `e2b` 2.61.0)
 
 - Offline: upstream unit and config tests, 478 pass (3 skipped by upstream), with `E2B_*` set to
   E2B's service to confirm they are ignored.

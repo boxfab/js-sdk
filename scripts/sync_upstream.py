@@ -22,8 +22,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from sync_desktop import sync as sync_desktop  # noqa: E402
 from sync_code_interpreter import sync as sync_code_interpreter  # noqa: E402
 UPSTREAM_REPO = "https://github.com/e2b-dev/E2B.git"
-UPSTREAM_TAG = "e2b@2.61.0"
-UPSTREAM_COMMIT = "ee355b765ac0e884fbeaa69e4b44f4c7c58ed6b1"
+UPSTREAM_TAG = "e2b@2.64.0"
+UPSTREAM_COMMIT = "607e4a6d6fca19ad49c090b40a6db0853165af2a"
 SDK_SUBDIR = "packages/js-sdk"
 
 DOCS = "https://boxfab.io/docs"
@@ -39,7 +39,8 @@ DELETE_DIRS = ["tests/runtimes"]
 # fallback to the E2B name. E2B_HEREDOC_* are shell variables inside generated build steps.
 ENV_VARS = [
     "API_KEY", "API_URL", "DOMAIN", "SANDBOX_URL", "DEBUG", "HTTP_VERSION",
-    "API_CONNECTIONS", "ENVD_RPC_CONNECTIONS", "VOLUME_API_URL", "TEST_MAX_WORKERS",
+    "API_CONNECTIONS", "ENVD_RPC_CONNECTIONS", "ENVD_UPLOAD_CONNECTIONS", "VOLUME_API_URL",
+    "TEST_MAX_WORKERS",
 ]
 ENV_RX = r"\bE2B_(" + "|".join(ENV_VARS) + r")\b"
 
@@ -84,7 +85,7 @@ EXACT = [
 
 # (glob, pattern, replacement, expected total count or None)
 REGEX = [
-    ("src/**/*.ts", ENV_RX, r"BOXFAB_\1", 29),
+    ("src/**/*.ts", ENV_RX, r"BOXFAB_\1", 30),
     ("tests/**/*.ts", ENV_RX, r"BOXFAB_\1", None),
     ("src/**/*.ts", r"\bE2BClientOpts\b", "BoxFabClientOpts", None),
     ("src/**/*.ts", r"\{@link E2B(\.\w+)?\}", r"{@link BoxFab\1}", 7),
