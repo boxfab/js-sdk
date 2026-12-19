@@ -1,0 +1,139 @@
+name: Live tests
+
+# Runs the integration suite against the real deployment. Manual only (never on pull requests),
+# and the `live` environment only deploys from main, so a modified workflow on another branch
+# cannot read the key. BOXFAB_API_KEY is a secret of that environment and must belong to a
+# dedicated test team (never an admin token). Every test kills what it creates;
+# at most LIVE_MAX_CONCURRENT sandboxes run at once. Mirrors python-sdk's live.yml.
+
+on:
+  workflow_dispatch:
+    inputs:
+      domain:
+        description: "BOXFAB_DOMAIN (empty = SDK default)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-tests
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: "22.19.0"
+  # The E2B SDK version the README says works with BoxFab; the live-e2b job checks that claim.
+  E2B_SDK_VERSION: "2.64.0"
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    environment: live
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: mkdir pkg && npm pack --ignore-scripts --pack-destination pkg
+      - name: Live suite against the packed tarball
+        env:
+          SDK: boxfab
+          BOXFAB_API_KEY: ${{ secrets.BOXFAB_API_KEY }}
+          BOXFAB_DOMAIN: ${{ inputs.domain }}
+          LIVE_MAX_CONCURRENT: "4"
+        run: |
+          [ -n "$BOXFAB_API_KEY" ] || { echo "BOXFAB_API_KEY is not set in the live environment"; exit 1; }
+          [ -n "$BOXFAB_DOMAIN" ] || unset BOXFAB_DOMAIN
+          mkdir /tmp/clean && cp integration/live.test.mjs /tmp/clean/
+          tgz=$(ls "$PWD"/pkg/*.tgz)
+          cd /tmp/clean && npm init -y >/dev/null && npm install --ignore-scripts "$tgz"
+          node --test live.test.mjs
+
+  # The same suite with the unmodified E2B SDK against BoxFab (README "Using the E2B SDKs").
+  # Runs after the BoxFab job, so the two never add up against the team's concurrency limit.
+  live-e2b:
+    needs: live
+    if: ${{ !cancelled() }}  # run even when an earlier job failed
+    runs-on: ubuntu-latest
+    environment: live
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Live suite with e2b against BoxFab
+        env:
+          SDK: e2b
+          E2B_API_KEY: ${{ secrets.BOXFAB_API_KEY }}
+          # Never empty: without a domain the E2B SDK would send the key to E2B's own service.
+          E2B_DOMAIN: ${{ inputs.domain || 'us-west.boxfab.dev' }}
+          LIVE_MAX_CONCURRENT: "4"
+        run: |
+          [ -n "$E2B_API_KEY" ] || { echo "BOXFAB_API_KEY is not set in the live environment"; exit 1; }
+          [ -n "$E2B_DOMAIN" ] || { echo "E2B_DOMAIN must be set"; exit 1; }
+          mkdir /tmp/clean && cp integration/live.test.mjs /tmp/clean/
+          cd /tmp/clean && npm init -y >/dev/null && npm install --ignore-scripts "e2b@$E2B_SDK_VERSION"
+          node --test live.test.mjs
+
+  # The desktop package's live tests against the `desktop` template (desktop/tests, live project).
+  live-desktop:
+    needs: live-e2b
+    if: ${{ !cancelled() }}  # run even when an earlier job failed
+    runs-on: ubuntu-latest
+    environment: live
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Desktop live tests
+        env:
+          BOXFAB_API_KEY: ${{ secrets.BOXFAB_API_KEY }}
+          BOXFAB_DOMAIN: ${{ inputs.domain }}
+        run: |
+          [ -n "$BOXFAB_API_KEY" ] || { echo "BOXFAB_API_KEY is not set in the live environment"; exit 1; }
+          [ -n "$BOXFAB_DOMAIN" ] || unset BOXFAB_DOMAIN
+          npm ci --ignore-scripts
+          npm run test:live -- --maxWorkers=2
+
+  # The code interpreter package's live tests against the `code-interpreter-v1` template.
+  live-code-interpreter:
+    needs: live-desktop
+    if: ${{ !cancelled() }}  # run even when an earlier job failed
+    runs-on: ubuntu-latest
+    environment: live
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: code-interpreter
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Code interpreter live tests
+        env:
+          BOXFAB_API_KEY: ${{ secrets.BOXFAB_API_KEY }}
+          BOXFAB_DOMAIN: ${{ inputs.domain }}
+        run: |
+          [ -n "$BOXFAB_API_KEY" ] || { echo "BOXFAB_API_KEY is not set in the live environment"; exit 1; }
+          [ -n "$BOXFAB_DOMAIN" ] || unset BOXFAB_DOMAIN
+          npm ci --ignore-scripts
+          npm run test:live -- --maxWorkers=2

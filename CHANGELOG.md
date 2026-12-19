@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.1.0-alpha.6 (2026-12-06)
+
+Synced to the E2B JavaScript SDK `e2b` 2.64.0 (was 2.61.0; see `UPSTREAM.md`). Upstream's changes
+in 2.62.0 to 2.64.0 are in `CHANGELOG-E2B.md`; in short:
+
+- `commands.run`: `shell` option (default `['/bin/bash', '-l', '-c']`); `retainOutput` option on
+  `commands.run` and `commands.connect` (default `true`).
+- `files.write` streams `AsyncIterable<Uint8Array>` and `ReadableStream` data instead of buffering
+  it, and accepts `Uint8Array` (including `Buffer`) in `files.write`, `files.writeFiles` and
+  `Volume.writeFile`. Breaking (upstream): stream data is refused with `useOctetStream: false`, in
+  browsers that cannot stream request bodies and with envd older than 0.5.7; `gzip: true` with
+  `useOctetStream: false` is rejected.
+- `files.write` uploads go over HTTP/1.1 on their own connection pool, sized by the new variable
+  `BOXFAB_ENVD_UPLOAD_CONNECTIONS` (default 50); an envd HTTP/2 session that runs out of memory is
+  replaced instead of failing later requests.
+- `pause({ strict })`; sandbox info `envdUnresponsiveAtPause`; resuming such a snapshot without
+  `onResume: 'reboot'` throws the new `GuestUnresponsiveError`.
+- `Template.list()` (a `TemplatePaginator` of `TemplateInfo`) and `Template.delete()`;
+  `Sandbox.deleteSnapshot` shares its implementation and throws `TemplateError` on failure.
+- Resizable templates: build with `maxCpuCount`, pick `cpuCount` per sandbox.
+- The API client accepts an `Authorization` header (through `apiHeaders`) in place of an API key
+  (upstream OAuth support; BoxFab uses API keys via `BOXFAB_API_KEY`).
+- Template builds hash `copy()` files in 1 MB chunks (hashes unchanged).
+- Dependencies as in `e2b` 2.64.0: `@connectrpc/connect` and `@connectrpc/connect-web` `^2.3.0`,
+  `@e2b/dockerfile-utils` `^0.1.2`, `undici` `^8.12.3`; `glob` `^14.0.3` is now upstream's own.
+- `@boxfab/code-interpreter`: regenerated from `@e2b/code-interpreter` 2.9.1 (stays at
+  `0.1.0-alpha.2`, not released yet; see `UPSTREAM.md`). `@boxfab/desktop`: unchanged.
+
+Verified live against `us-west.boxfab.dev`: `integration/live.test.mjs` (12/12) plus
+`Template.list()`, `commands.run` (`shell`, `retainOutput: false`), `files.write` (`Uint8Array`,
+streaming `AsyncIterable`, concurrent uploads), and `pause({ strict: true })` / resume. Not
+live-tested here: `Template.delete()`, resizable template builds (`maxCpuCount` / `cpuCount`),
+`onResume: 'reboot'`, and `Volume.writeFile`.
+
 ## 0.1.0-alpha.5 (2026-11-16)
 
 - Dependency `glob` `^14.0.3` (was `^13.0.6`), with `minimatch` 11: fixes the moderate advisories

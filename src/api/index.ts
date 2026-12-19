@@ -9,6 +9,7 @@ import {
   RateLimitError,
   ServiceBusyError,
   SandboxError,
+  GuestUnresponsiveError,
 } from '../errors'
 import { createApiLogger } from '../logs'
 import { withRetry } from '../retry'
@@ -67,6 +68,12 @@ export function handleApiError(
   }
 
   const status = response.response.status
+  if (response.error?.error_code === GuestUnresponsiveError.code) {
+    return new GuestUnresponsiveError(
+      `${response.error.message}. Resume the sandbox with \`onResume: 'reboot'\`.`
+    )
+  }
+
   if (status === 401 || status === 429 || status === 503) {
     return apiErrorFromCode(
       status,
@@ -96,7 +103,12 @@ class ApiClient {
       requireApiKey?: boolean
     } = {}
   ) {
-    if ((opts.requireApiKey ?? true) && !config.apiKey) {
+    // An `Authorization` header (e.g. an OAuth access token passed through
+    // `apiHeaders`) authenticates the request in place of an API key.
+    const hasAuthorization = Object.keys(config.headers ?? {}).some(
+      (name) => name.toLowerCase() === 'authorization'
+    )
+    if ((opts.requireApiKey ?? true) && !config.apiKey && !hasAuthorization) {
       throw new AuthenticationError(
         'API key is required. Get one from your BoxFab administrator or the dashboard at https://dashboard.us-west.boxfab.io. ' +
           'You can either set the environment variable `BOXFAB_API_KEY` ' +

@@ -17,6 +17,7 @@ import {
 import { Paginator } from '../paginator'
 import { resolveIdempotencyKey } from '../retry'
 import { timeoutToSeconds } from '../utils'
+import { deleteTemplate } from '../template/buildApi'
 import type { Volume } from '../volume'
 import type { McpServer as BaseMcpServer } from './mcp'
 
@@ -672,6 +673,20 @@ export interface SandboxPauseOpts extends SandboxApiOpts {
    * `mode: 'filesystem'`, `keepMemory: true` is `mode: 'full'`.
    */
   keepMemory?: boolean
+
+  /**
+   * Refuse the pause when the sandbox's guest agent (envd) does not respond.
+   *
+   * With `strict: true` such a pause is refused with a {@link ServiceBusyError}
+   * and the sandbox keeps running. Otherwise the memory snapshot is taken
+   * anyway and marked (`envdUnresponsiveAtPause` in sandbox info); such a
+   * sandbox then resumes only with `onResume: 'reboot'`, which cold-boots it
+   * from disk. A `mode: 'filesystem'` pause always requires a responding guest
+   * agent.
+   *
+   * @default false
+   */
+  strict?: boolean
 }
 
 /**
@@ -777,6 +792,14 @@ export interface SandboxOpts extends ConnectionOpts {
    * Maximum time a sandbox can be kept alive is 24 hours (86_400_000 milliseconds) for Pro users and 1 hour (3_600_000 milliseconds) for Hobby users.
    */
   timeoutMs?: number
+
+  /**
+   * CPUs to start with, from 1 to the template's `maxCpuCount`.
+   * Fixed-size templates accept only their own `cpuCount`.
+   *
+   * @default the template's `cpuCount`
+   */
+  cpuCount?: number
 
   /**
    * @deprecated Every sandbox secures envd access; this option is accepted for backward compatibility and ignored.
@@ -1059,7 +1082,7 @@ export interface SandboxInfo {
   state: SandboxState
 
   /**
-   * Sandbox CPU count.
+   * Number of CPUs online in the sandbox.
    */
   cpuCount: number
 
@@ -1097,6 +1120,14 @@ export interface SandboxInfo {
    * Sandbox domain.
    */
   sandboxDomain?: string
+
+  /**
+   * `true` when the snapshot this paused sandbox resumes from was taken while
+   * its guest agent (envd) was not responding. Such a sandbox resumes only
+   * with `onResume: 'reboot'`; a plain resume throws
+   * {@link GuestUnresponsiveError}. Unset otherwise.
+   */
+  envdUnresponsiveAtPause?: boolean
 }
 
 /**
@@ -1114,7 +1145,7 @@ export interface SandboxMetrics {
   cpuUsedPct: number
 
   /**
-   * Number of CPU cores.
+   * Number of CPUs online in the sandbox.
    */
   cpuCount: number
 
@@ -1356,11 +1387,10 @@ function fromApiEgressProxy(
       : {}),
     ...(egressProxy.tls?.enabled === true
       ? {
-          tls: {
-            ...(egressProxy.tls.serverName !== undefined
+          tls:
+            egressProxy.tls.serverName !== undefined
               ? { serverName: egressProxy.tls.serverName }
-              : {}),
-          },
+              : {},
         }
       : {}),
   }
@@ -1566,6 +1596,7 @@ export class SandboxApi extends ClientFactory {
         : undefined,
       sandboxDomain: res.data.domain || undefined,
       volumeMounts: res.data.volumeMounts ?? [],
+      envdUnresponsiveAtPause: res.data.envdUnresponsiveAtPause || undefined,
     }
   }
 
@@ -1744,6 +1775,7 @@ export class SandboxApi extends ClientFactory {
     opts?: SandboxPauseOpts
   ): Promise<boolean> {
     const apiOpts = this.resolveOpts(opts)
+    const memory = snapshotMemory('mode', apiOpts?.mode, apiOpts?.keepMemory)
     const config = new ConnectionConfig(apiOpts)
     const client = new ApiClient(config)
 
@@ -1754,7 +1786,8 @@ export class SandboxApi extends ClientFactory {
         },
       },
       body: {
-        memory: snapshotMemory('mode', apiOpts?.mode, apiOpts?.keepMemory),
+        memory,
+        requireHealthyGuest: apiOpts?.strict ? true : undefined,
       },
       signal: config.getSignal(apiOpts?.requestTimeoutMs, apiOpts?.signal),
     })
@@ -1869,25 +1902,11 @@ export class SandboxApi extends ClientFactory {
     const config = new ConnectionConfig(apiOpts)
     const client = new ApiClient(config)
 
-    const res = await client.api.DELETE('/templates/{templateID}', {
-      params: {
-        path: {
-          templateID: snapshotId,
-        },
-      },
-      signal: config.getSignal(apiOpts?.requestTimeoutMs, apiOpts?.signal),
-    })
-
-    if (res.error?.code === 404) {
-      return false
-    }
-
-    const err = handleApiError(res)
-    if (err) {
-      throw err
-    }
-
-    return true
+    return deleteTemplate(
+      client,
+      { templateID: snapshotId },
+      config.getSignal(apiOpts?.requestTimeoutMs, apiOpts?.signal)
+    )
   }
 
   protected static async createSandbox(
@@ -1965,6 +1984,7 @@ export class SandboxApi extends ClientFactory {
       envVars: opts?.envs,
       timeout:
         timeoutMs === undefined ? undefined : timeoutToSeconds(timeoutMs),
+      cpuCount: opts?.cpuCount,
       allow_internet_access: opts?.allowInternetAccess,
       network: buildNetworkBody(opts?.network, iam),
       iam,
@@ -2200,6 +2220,7 @@ export class SandboxPaginator extends Paginator<SandboxInfo, SandboxApiOpts> {
         memoryMB: sandbox.memoryMB,
         envdVersion: sandbox.envdVersion,
         volumeMounts: sandbox.volumeMounts ?? [],
+        envdUnresponsiveAtPause: sandbox.envdUnresponsiveAtPause || undefined,
       })
     )
   }
